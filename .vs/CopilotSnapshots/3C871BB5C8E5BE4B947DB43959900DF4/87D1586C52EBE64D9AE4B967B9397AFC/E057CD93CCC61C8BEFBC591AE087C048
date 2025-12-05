@@ -1,0 +1,142 @@
+﻿using RingCentral;
+using RingCentral_amoCRM.Models;
+
+public class CallLogPollingService : BackgroundService
+{
+    private readonly IServiceProvider _serviceProvider;
+    private readonly ILogger<CallLogPollingService> _logger;
+    private readonly RestClient _rc;
+    private readonly string _jwt;
+    private readonly AmoCrmService _amoService;
+    private readonly TimeSpan _pollInterval = TimeSpan.FromMinutes(2);
+
+    public CallLogPollingService(
+        IServiceProvider serviceProvider,
+        ILogger<CallLogPollingService> logger,
+        RestClient rc,
+        IConfiguration configuration,
+        AmoCrmService amoService)
+    {
+        _serviceProvider = serviceProvider;
+        _logger = logger;
+        _rc = rc;
+        _jwt = configuration.GetSection("Credentials")["JWT"];
+        _amoService = amoService;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
+
+        _logger.LogInformation("🚀 CallLogPollingService starting...");
+
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await EnsureAuthorized();
+                await ProcessCallLogsAsync();
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "❌ Error during call log polling.");
+            }
+
+            try
+            {
+                await Task.Delay(_pollInterval, stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+        }
+
+        _logger.LogInformation("CallLogPollingService is stopping.");
+    }
+
+    private async Task EnsureAuthorized()
+    {
+        if (_rc.token == null)
+        {
+            await _rc.Authorize(_jwt);
+        }
+        await _amoService.InitializeAsync();
+    }
+
+    private async Task ProcessCallLogsAsync()
+    {
+        try
+        {
+            var callLogs = await _rc.Restapi().Account().CallLog().List();
+
+            if (callLogs?.records != null && callLogs.records.Length > 0)
+            {
+                _logger.LogInformation("📞 Fetched {Count} call log records", callLogs.records.Length);
+
+                foreach (var record in callLogs.records)
+                {
+                    try
+                    {
+                        await ProcessCallRecordAsync(record);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "Error processing call record ID: {RecordId}", record.id);
+                    }
+                }
+            }
+            else
+            {
+                _logger.LogInformation("No call log records found.");
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error fetching call logs from RingCentral API.");
+        }
+    }
+
+    private async Task ProcessCallRecordAsync(dynamic record)
+    {
+        string fromNumber = record.from?.phoneNumber;
+        string toNumber = record.to?.phoneNumber;
+        string direction = record.direction;
+        string result = record.result;
+        string recordId = record.id;
+        DateTime? startTime = record.startTime;
+        int? duration = record.duration;
+
+        if (string.IsNullOrEmpty(fromNumber))
+            return;
+
+        _logger.LogInformation("Processing call: ID={RecordId}, From={From}, To={To}, Direction={Direction}, Result={Result}, Duration={Duration}s",
+            recordId, fromNumber, toNumber, direction, result, duration);
+
+        var leads = await _amoService.FindLeadByPhoneNumberAsync(fromNumber);
+
+        if (leads != null)
+        {
+            foreach (var leadId in leads)
+            {
+                string noteContent = $"📞 Звонок {direction}\n" +
+                                   $"От: {fromNumber}\n" +
+                                   $"Кому: {toNumber}\n" +
+                                   $"Статус: {result}\n" +
+                                   $"Длительность: {duration}с\n" +
+                                   $"Время: {startTime}";
+                
+                await _amoService.CreateNoteAsync(leadId, noteContent, fromNumber);
+                _logger.LogInformation("✅ Note added to lead {LeadId} for call from {From}", leadId, fromNumber);
+            }
+        }
+        else
+        {
+            _logger.LogInformation("No leads found for phone number {From}", fromNumber);
+        }
+    }
+}

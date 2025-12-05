@@ -1,0 +1,15 @@
+D:\Projects\RingCentral_amoCRM\RingCentral_amoCRM\bin\Release\net9.0\publish\RingCentral_amoCRM.exe
+D:\Projects\RingCentral_amoCRM\RingCentral_amoCRM\bin\Release\net9.0\publish\appsettings.Development.json
+D:\Projects\RingCentral_amoCRM\RingCentral_amoCRM\bin\Release\net9.0\publish\appsettings.json
+D:\Projects\RingCentral_amoCRM\RingCentral_amoCRM\bin\Release\net9.0\publish\RingCentral_amoCRM.dll
+D:\Projects\RingCentral_amoCRM\RingCentral_amoCRM\bin\Release\net9.0\publish\RingCentral_amoCRM.deps.json
+D:\Projects\RingCentral_amoCRM\RingCentral_amoCRM\bin\Release\net9.0\publish\RingCentral_amoCRM.runtimeconfig.json
+D:\Projects\RingCentral_amoCRM\RingCentral_amoCRM\bin\Release\net9.0\publish\RingCentral_amoCRM.pdb
+D:\Projects\RingCentral_amoCRM\RingCentral_amoCRM\bin\Release\net9.0\publish\System.Net.Http.Formatting.dll
+D:\Projects\RingCentral_amoCRM\RingCentral_amoCRM\bin\Release\net9.0\publish\Microsoft.OpenApi.dll
+D:\Projects\RingCentral_amoCRM\RingCentral_amoCRM\bin\Release\net9.0\publish\Newtonsoft.Json.dll
+D:\Projects\RingCentral_amoCRM\RingCentral_amoCRM\bin\Release\net9.0\publish\Newtonsoft.Json.Bson.dll
+D:\Projects\RingCentral_amoCRM\RingCentral_amoCRM\bin\Release\net9.0\publish\RingCentral.Net.dll
+D:\Projects\RingCentral_amoCRM\RingCentral_amoCRM\bin\Release\net9.0\publish\Swashbuckle.AspNetCore.Swagger.dll
+D:\Projects\RingCentral_amoCRM\RingCentral_amoCRM\bin\Release\net9.0\publish\Swashbuckle.AspNetCore.SwaggerGen.dll
+D:\Projects\RingCentral_amoCRM\RingCentral_amoCRM\bin\Release\net9.0\publish\Swashbuckle.AspNetCore.SwaggerUI.dll

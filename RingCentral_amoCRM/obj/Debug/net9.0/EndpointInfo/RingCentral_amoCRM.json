@@ -1,0 +1,130 @@
+{
+  "openapi": "3.0.4",
+  "info": {
+    "title": "RingCentral_amoCRM",
+    "version": "1.0"
+  },
+  "paths": {
+    "/oauth/callback": {
+      "get": {
+        "tags": [
+          "AmoCrm"
+        ],
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/RingCentralWebHook/webhook": {
+      "post": {
+        "tags": [
+          "RingCentralWebHook"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "RingCentralWebHook"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/RingCentralWebHook/testWebhook": {
+      "post": {
+        "tags": [
+          "RingCentralWebHook"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/RingCentralWebHook/Messages": {
+      "get": {
+        "tags": [
+          "RingCentralWebHook"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/RingCentralWebHook/Users": {
+      "get": {
+        "tags": [
+          "RingCentralWebHook"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/RingCentralWebHook/Subscriptions": {
+      "get": {
+        "tags": [
+          "RingCentralWebHook"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/RingCentralWebHook/Delete subscription": {
+      "post": {
+        "tags": [
+          "RingCentralWebHook"
+        ],
+        "parameters": [
+          {
+            "name": "subscriptionId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    }
+  },
+  "components": { },
+  "tags": [
+    {
+      "name": "AmoCrm"
+    },
+    {
+      "name": "RingCentralWebHook"
+    }
+  ]
+}

@@ -1,0 +1,1131 @@
+﻿# Deployment Guide
+
+## Overview
+
+This guide provides step-by-step instructions for deploying the RingCentral to amoCRM Integration application in various environments.
+
+---
+
+## Table of Contents
+
+1. [Prerequisites](#prerequisites)
+2. [Configuration Setup](#configuration-setup)
+3. [Local Development](#local-development)
+4. [Linux/PM2 Deployment](#linuxpm2-deployment)
+5. [Windows/IIS Deployment](#windowsiis-deployment)
+6. [Azure App Service Deployment](#azure-app-service-deployment)
+7. [Post-Deployment Verification](#post-deployment-verification)
+8. [Backup and Rollback](#backup-and-rollback)
+
+---
+
+## Prerequisites
+
+### System Requirements
+
+- **Operating System**: Windows 10+, Linux (Ubuntu 20.04+), or macOS
+- **Runtime**: .NET 9.0 SDK (for development) or Runtime (for production)
+- **Memory**: 512 MB minimum, 1 GB recommended
+- **Storage**: 100 MB for application, additional space for logs
+- **Network**: Public HTTPS endpoint accessible by RingCentral
+
+### External Services
+
+1. **RingCentral Account**:
+   - Production or Sandbox account
+   - JWT credentials (Client ID, Client Secret, JWT token)
+   - WebHook-capable subscription permissions
+
+2. **amoCRM Account**:
+   - Active amoCRM account with admin access
+   - OAuth2 integration created
+   - API access enabled
+
+### SSL Certificate
+
+- Valid SSL certificate for HTTPS (Let's Encrypt, DigiCert, etc.)
+- Self-signed certificates not accepted by RingCentral in production
+
+---
+
+## Configuration Setup
+
+### Step 1: Obtain RingCentral Credentials
+
+1. Log in to [RingCentral Developer Portal](https://developers.ringcentral.com)
+2. Create a new app or select existing
+3. Choose **JWT** auth flow
+4. Enable permissions:
+   - **ReadMessages**
+   - **ReadCallLog**
+   - **WebhookSubscriptions**
+5. Generate JWT token
+6. Copy **Client ID**, **Client Secret**, and **JWT token**
+
+### Step 2: Create amoCRM Integration
+
+1. Log in to your amoCRM account as admin
+2. Navigate to **Settings** → **Integrations** → **API**
+3. Click **Create Integration**
+4. Fill in details:
+   - **Name**: RingCentral Integration
+   - **Redirect URI**: `https://your-domain.com/oauth/callback`
+   - **Scopes**: `crm` (all CRM permissions)
+5. Save and copy **Client ID** and **Client Secret**
+
+### Step 3: Configure appsettings.json
+
+Create or edit `appsettings.json`:
+
+```json
+{
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "Microsoft.AspNetCore": "Warning"
+    }
+  },
+  "AllowedHosts": "*",
+  
+  "Credentials": {
+    "CID": "YOUR_RINGCENTRAL_CLIENT_ID",
+    "CS": "YOUR_RINGCENTRAL_CLIENT_SECRET",
+    "JWT": "YOUR_RINGCENTRAL_JWT_TOKEN",
+    "URL": "https://platform.ringcentral.com",
+    "RedirectUri": "https://your-domain.com/rc2amocrm"
+  },
+  
+  "AmoCrm": {
+    "ClientId": "YOUR_AMOCRM_CLIENT_ID",
+    "ClientSecret": "YOUR_AMOCRM_CLIENT_SECRET",
+    "RedirectUri": "https://your-domain.com/oauth/callback",
+    "Subdomain": "your_subdomain",
+    "RefreshToken": "",
+    "AccessToken": ""
+  }
+}
+```
+
+**Important**:
+- Replace `your-domain.com` with your actual domain
+- Replace `your_subdomain` with your amoCRM subdomain
+- Leave `RefreshToken` and `AccessToken` empty initially
+
+### Step 4: Authorize amoCRM
+
+1. Build and start the application (see deployment sections below)
+2. Open browser and navigate to:
+   ```
+   https://your_subdomain.amocrm.ru/oauth?client_id=YOUR_AMOCRM_CLIENT_ID&redirect_uri=https://your-domain.com/oauth/callback&response_type=code
+   ```
+3. Click **Authorize**
+4. You'll be redirected to your application's callback endpoint
+5. Tokens will be automatically saved to `appsettings.json`
+
+---
+
+## Local Development
+
+### Method 1: Visual Studio / Rider
+
+1. **Open Solution**:
+   ```bash
+   cd RingCentral_amoCRM
+   ```
+   - Open `RingCentral_amoCRM.sln` in Visual Studio or Rider
+
+2. **Configure Launch Settings** (optional):
+   Edit `Properties/launchSettings.json`:
+   ```json
+   {
+     "profiles": {
+       "RingCentral_amoCRM": {
+         "commandName": "Project",
+         "launchBrowser": true,
+         "launchUrl": "swagger",
+         "environmentVariables": {
+           "ASPNETCORE_ENVIRONMENT": "Development"
+         },
+         "applicationUrl": "https://localhost:5001;http://localhost:5000"
+       }
+     }
+   }
+   ```
+
+3. **Run**:
+   - Press **F5** or click **Run**
+   - Application starts on `https://localhost:5001`
+
+4. **Test WebHook** (using ngrok):
+   ```bash
+   ngrok http 5001
+   ```
+   - Copy the HTTPS URL (e.g., `https://abc123.ngrok.io`)
+   - Update `Credentials:RedirectUri` in `appsettings.json`
+   - Restart application
+
+### Method 2: .NET CLI
+
+1. **Restore Dependencies**:
+   ```bash
+   dotnet restore
+   ```
+
+2. **Build**:
+   ```bash
+   dotnet build
+   ```
+
+3. **Run**:
+   ```bash
+   dotnet run --project RingCentral_amoCRM
+   ```
+
+4. **Run with Hot Reload** (development):
+   ```bash
+   dotnet watch run --project RingCentral_amoCRM
+   ```
+
+### Verify Local Deployment
+
+1. Open browser: `https://localhost:5001/swagger`
+2. Check Swagger UI loads
+3. View logs in console for startup messages:
+   ```
+   🚀 WebHook Hosted Service starting subscription management...
+   🚀 CallLogPollingService starting...
+   ```
+
+---
+
+## Linux/PM2 Deployment
+
+### Overview
+
+This application is deployed to `/var/www/rc2amocrm` and managed by PM2 process manager for automatic restarts and process monitoring.
+
+### Step 1: Install Prerequisites
+
+**Install .NET 9.0 Runtime**:
+```bash
+# Add Microsoft repository
+wget https://packages.microsoft.com/config/ubuntu/$(lsb_release -rs)/packages-microsoft-prod.deb -O packages-microsoft-prod.deb
+sudo dpkg -i packages-microsoft-prod.deb
+rm packages-microsoft-prod.deb
+
+# Install .NET Runtime
+sudo apt update
+sudo apt install -y aspnetcore-runtime-9.0
+```
+
+**Install PM2**:
+```bash
+# Install Node.js (if not already installed)
+curl -fsSL https://deb.nodesource.com/setup_lts.x | sudo -E bash -
+sudo apt install -y nodejs
+
+# Install PM2 globally
+sudo npm install -g pm2
+```
+
+**Install nginx** (for reverse proxy):
+```bash
+sudo apt update
+sudo apt install -y nginx
+```
+
+### Step 2: Publish Application
+
+**On your development machine**:
+```bash
+# Navigate to project directory
+cd RingCentral_amoCRM
+
+# Publish for Linux
+dotnet publish -c Release -o ./publish
+```
+
+**Transfer to server**:
+```bash
+# Using SCP
+scp -r ./publish/* user@your-server:/var/www/rc2amocrm/
+
+# Or using rsync
+rsync -avz --progress ./publish/ user@your-server:/var/www/rc2amocrm/
+```
+
+**Or publish directly on server**:
+```bash
+# Clone repository on server
+cd /var/www
+sudo git clone <your-repo-url> rc2amocrm
+cd rc2amocrm
+
+# Publish
+sudo dotnet publish -c Release -o /var/www/rc2amocrm
+```
+
+### Step 3: Set Permissions
+
+```bash
+# Create www-data user if it doesn't exist
+sudo useradd -r -s /bin/false www-data || true
+
+# Set ownership
+sudo chown -R www-data:www-data /var/www/rc2amocrm
+
+# Set permissions
+sudo chmod 755 /var/www/rc2amocrm
+sudo chmod 644 /var/www/rc2amocrm/appsettings.json
+```
+
+### Step 4: Configure PM2
+
+**Create PM2 ecosystem file**:
+
+Create `/var/www/rc2amocrm/ecosystem.config.js`:
+
+```javascript
+module.exports = {
+  apps: [{
+    name: 'rc2amocrm',
+    cwd: '/var/www/rc2amocrm',
+    script: '/usr/bin/dotnet',
+    args: 'RingCentral_amoCRM.dll',
+    instances: 1,
+    autorestart: true,
+    watch: false,
+    max_memory_restart: '500M',
+    env: {
+      ASPNETCORE_ENVIRONMENT: 'Production',
+      ASPNETCORE_URLS: 'http://localhost:5000'
+    },
+    error_file: '/var/www/rc2amocrm/logs/err.log',
+    out_file: '/var/www/rc2amocrm/logs/out.log',
+    log_file: '/var/www/rc2amocrm/logs/combined.log',
+    time: true,
+    merge_logs: true
+  }]
+};
+```
+
+**Alternative: Simple PM2 start command**:
+```bash
+pm2 start /usr/bin/dotnet \
+  --name rc2amocrm \
+  --cwd /var/www/rc2amocrm \
+  -- RingCentral_amoCRM.dll
+```
+
+### Step 5: Start Application with PM2
+
+**Create logs directory**:
+```bash
+sudo mkdir -p /var/www/rc2amocrm/logs
+sudo chown -R www-data:www-data /var/www/rc2amocrm/logs
+```
+
+**Start application**:
+```bash
+cd /var/www/rc2amocrm
+sudo pm2 start ecosystem.config.js
+```
+
+**Or using simple command**:
+```bash
+cd /var/www/rc2amocrm
+sudo pm2 start /usr/bin/dotnet --name rc2amocrm -- RingCentral_amoCRM.dll
+```
+
+**Save PM2 process list** (for auto-start on reboot):
+```bash
+sudo pm2 save
+```
+
+**Setup PM2 startup script**:
+```bash
+# Generate startup script
+sudo pm2 startup systemd -u root --hp /root
+
+# This will output a command, run it to enable PM2 on boot
+# Example: sudo env PATH=$PATH:/usr/bin pm2 startup systemd -u root --hp /root
+```
+
+### Step 6: PM2 Management Commands
+
+**View running applications**:
+```bash
+pm2 list
+```
+
+**View logs**:
+```bash
+# All logs
+pm2 logs rc2amocrm
+
+# Only errors
+pm2 logs rc2amocrm --err
+
+# Live logs (tail)
+pm2 logs rc2amocrm --lines 100
+```
+
+**Restart application**:
+```bash
+pm2 restart rc2amocrm
+```
+
+**Stop application**:
+```bash
+pm2 stop rc2amocrm
+```
+
+**Delete application from PM2**:
+```bash
+pm2 delete rc2amocrm
+```
+
+**Monitor application**:
+```bash
+pm2 monit
+```
+
+**View detailed info**:
+```bash
+pm2 show rc2amocrm
+```
+
+**Reload application (zero-downtime)**:
+```bash
+pm2 reload rc2amocrm
+```
+
+### Step 7: Configure nginx Reverse Proxy
+
+Create `/etc/nginx/sites-available/rc2amocrm`:
+
+```nginx
+server {
+    listen 80;
+    server_name your-domain.com;
+    return 301 https://$server_name$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name your-domain.com;
+
+    ssl_certificate /etc/letsencrypt/live/your-domain.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/your-domain.com/privkey.pem;
+
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers HIGH:!aNULL:!MD5;
+    ssl_prefer_server_ciphers on;
+
+    # Logs
+    access_log /var/log/nginx/rc2amocrm.access.log;
+    error_log /var/log/nginx/rc2amocrm.error.log;
+
+    location / {
+        proxy_pass http://localhost:5000;
+        proxy_http_version 1.1;
+        
+        # WebSocket support
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection keep-alive;
+        
+        # Headers
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        
+        # Timeouts
+        proxy_connect_timeout 60s;
+        proxy_send_timeout 60s;
+        proxy_read_timeout 60s;
+        
+        # Buffer settings
+        proxy_buffering off;
+        proxy_cache_bypass $http_upgrade;
+    }
+}
+```
+
+**Enable site**:
+```bash
+sudo ln -s /etc/nginx/sites-available/rc2amocrm /etc/nginx/sites-enabled/
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+### Step 8: Obtain SSL Certificate (Let's Encrypt)
+
+```bash
+sudo apt install certbot python3-certbot-nginx
+sudo certbot --nginx -d your-domain.com
+
+# Auto-renewal (certbot usually sets this up automatically)
+sudo certbot renew --dry-run
+```
+
+### Step 9: Firewall Configuration
+
+```bash
+# Allow HTTP and HTTPS
+sudo ufw allow 'Nginx Full'
+
+# Or individually
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
+
+# Enable firewall
+sudo ufw enable
+```
+
+### Step 10: Verify Deployment
+
+**Check PM2 status**:
+```bash
+pm2 status
+```
+
+**View logs**:
+```bash
+pm2 logs rc2amocrm --lines 50
+```
+
+**Test endpoints**:
+```bash
+# Local test
+curl http://localhost:5000/swagger
+
+# External test
+curl https://your-domain.com/swagger
+```
+
+**Check nginx**:
+```bash
+sudo systemctl status nginx
+sudo nginx -t
+```
+
+### PM2 Log Rotation (Optional)
+
+Install PM2 log rotate module:
+```bash
+pm2 install pm2-logrotate
+
+# Configure (optional)
+pm2 set pm2-logrotate:max_size 10M
+pm2 set pm2-logrotate:retain 30
+pm2 set pm2-logrotate:compress true
+```
+
+### Updating Application
+
+**Update process**:
+```bash
+# 1. Navigate to application directory
+cd /var/www/rc2amocrm
+
+# 2. Backup current version
+sudo tar -czf /backups/rc2amocrm_backup_$(date +%Y%m%d_%H%M%S).tar.gz /var/www/rc2amocrm
+
+# 3. Pull updates (if using Git)
+sudo git pull
+
+# 4. Publish new version
+sudo dotnet publish -c Release -o /var/www/rc2amocrm
+
+# 5. Restart with PM2
+pm2 restart rc2amocrm
+
+# 6. Check logs
+pm2 logs rc2amocrm
+```
+
+---
+
+## Windows/IIS Deployment
+
+### Step 1: Install Prerequisites
+
+1. **Install .NET 9.0 Hosting Bundle**:
+   - Download from [dotnet.microsoft.com](https://dotnet.microsoft.com/download/dotnet/9.0)
+   - Run installer
+   - Restart IIS: `iisreset`
+
+2. **Enable IIS Features**:
+   - Open **Turn Windows features on or off**
+   - Enable:
+     - Internet Information Services
+     - Web Management Tools → IIS Management Console
+     - World Wide Web Services → Application Development Features → ASP.NET 4.8
+     - World Wide Web Services → Security → Basic Authentication
+
+### Step 2: Publish Application
+
+```powershell
+dotnet publish -c Release -o C:\inetpub\ringcentral-amocrm
+```
+
+### Step 3: Create IIS Site
+
+1. Open **IIS Manager**
+2. Right-click **Sites** → **Add Website**
+3. Configure:
+   - **Site name**: RingCentral-amoCRM
+   - **Physical path**: `C:\inetpub\ringcentral-amocrm`
+   - **Binding**:
+     - Type: https
+     - Port: 443
+     - Host name: your-domain.com
+     - SSL certificate: [Select your certificate]
+4. Click **OK**
+
+### Step 4: Configure Application Pool
+
+1. Select **Application Pools** → **RingCentral-amoCRM**
+2. **Basic Settings**:
+   - **.NET CLR version**: No Managed Code
+   - **Managed pipeline mode**: Integrated
+3. **Advanced Settings**:
+   - **Start Mode**: AlwaysRunning
+   - **Idle Time-out**: 0 (disable)
+4. Click **OK**
+
+### Step 5: Set Permissions
+
+```powershell
+icacls "C:\inetpub\ringcentral-amocrm" /grant "IIS_IUSRS:(OI)(CI)F" /T
+```
+
+### Step 6: Configure web.config
+
+Ensure `web.config` exists in publish directory:
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <location path="." inheritInChildApplications="false">
+    <system.webServer>
+      <handlers>
+        <add name="aspNetCore" path="*" verb="*" modules="AspNetCoreModuleV2" resourceType="Unspecified" />
+      </handlers>
+      <aspNetCore processPath="dotnet"
+                  arguments=".\RingCentral_amoCRM.dll"
+                  stdoutLogEnabled="true"
+                  stdoutLogFile=".\logs\stdout"
+                  hostingModel="inprocess" />
+    </system.webServer>
+  </location>
+</configuration>
+```
+
+### Verify
+
+1. Browse to `https://your-domain.com/swagger`
+2. Check IIS logs: `C:\inetpub\ringcentral-amocrm\logs\stdout_*.log`
+
+---
+
+## Azure App Service Deployment
+
+### Method 1: Visual Studio Publish
+
+1. **Right-click project** → **Publish**
+2. **Target**: Azure App Service (Linux)
+3. **Create New App Service**:
+   - **Name**: ringcentral-amocrm
+   - **Resource Group**: Create new or select existing
+   - **Hosting Plan**: Create new (B1 Basic minimum)
+   - **Operating System**: Linux
+4. **Click Publish**
+
+### Method 2: Azure CLI
+
+**Install Azure CLI**:
+```bash
+curl -sL https://aka.ms/InstallAzureCLIDeb | sudo bash
+```
+
+**Login**:
+```bash
+az login
+```
+
+**Create Resource Group**:
+```bash
+az group create --name RingCentralAmoCRM --location eastus
+```
+
+**Create App Service Plan**:
+```bash
+az appservice plan create \
+  --name RingCentralPlan \
+  --resource-group RingCentralAmoCRM \
+  --sku B1 \
+  --is-linux
+```
+
+**Create Web App**:
+```bash
+az webapp create \
+  --name ringcentral-amocrm \
+  --resource-group RingCentralAmoCRM \
+  --plan RingCentralPlan \
+  --runtime "DOTNET|9.0"
+```
+
+**Deploy from Local Git**:
+```bash
+# Enable local git
+az webapp deployment source config-local-git \
+  --name ringcentral-amocrm \
+  --resource-group RingCentralAmoCRM
+
+# Get deployment URL
+az webapp deployment list-publishing-credentials \
+  --name ringcentral-amocrm \
+  --resource-group RingCentralAmoCRM \
+  --query scmUri \
+  --output tsv
+
+# Add remote and push
+git remote add azure <deployment-url>
+git push azure main
+```
+
+### Method 3: GitHub Actions
+
+Create `.github/workflows/deploy.yml`:
+
+```yaml
+name: Deploy to Azure App Service
+
+on:
+  push:
+    branches:
+      - main
+
+env:
+  AZURE_WEBAPP_NAME: ringcentral-amocrm
+  DOTNET_VERSION: '9.0.x'
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v3
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v3
+      with:
+        dotnet-version: ${{ env.DOTNET_VERSION }}
+
+    - name: Restore dependencies
+      run: dotnet restore
+
+    - name: Build
+      run: dotnet build --configuration Release --no-restore
+
+    - name: Publish
+      run: dotnet publish -c Release -o ./publish
+
+    - name: Deploy to Azure Web App
+      uses: azure/webapps-deploy@v2
+      with:
+        app-name: ${{ env.AZURE_WEBAPP_NAME }}
+        publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+        package: ./publish
+```
+
+### Configure Application Settings
+
+**Via Azure Portal**:
+1. Navigate to **App Service** → **Configuration**
+2. Add Application Settings:
+   ```
+   Credentials__CID = YOUR_RINGCENTRAL_CLIENT_ID
+   Credentials__CS = YOUR_RINGCENTRAL_CLIENT_SECRET
+   Credentials__JWT = YOUR_RINGCENTRAL_JWT_TOKEN
+   Credentials__URL = https://platform.ringcentral.com
+   Credentials__RedirectUri = https://ringcentral-amocrm.azurewebsites.net/rc2amocrm
+   
+   AmoCrm__ClientId = YOUR_AMOCRM_CLIENT_ID
+   AmoCrm__ClientSecret = YOUR_AMOCRM_CLIENT_SECRET
+   AmoCrm__RedirectUri = https://ringcentral-amocrm.azurewebsites.net/oauth/callback
+   AmoCrm__Subdomain = your_subdomain
+   ```
+
+**Via Azure CLI**:
+```bash
+az webapp config appsettings set \
+  --name ringcentral-amocrm \
+  --resource-group RingCentralAmoCRM \
+  --settings \
+  Credentials__CID="YOUR_VALUE" \
+  Credentials__CS="YOUR_VALUE" \
+  # ... etc
+```
+
+### Enable Always On
+
+```bash
+az webapp config set \
+  --name ringcentral-amocrm \
+  --resource-group RingCentralAmoCRM \
+  --always-on true
+```
+
+### Configure Custom Domain (Optional)
+
+1. **Add Custom Domain**:
+   ```bash
+   az webapp config hostname add \
+     --webapp-name ringcentral-amocrm \
+     --resource-group RingCentralAmoCRM \
+     --hostname your-domain.com
+   ```
+
+2. **Enable HTTPS**:
+   - Portal: **App Service** → **Custom domains** → **Add binding**
+   - Select **App Service Managed Certificate** (free)
+
+### Verify
+
+```bash
+# View logs
+az webapp log tail --name ringcentral-amocrm --resource-group RingCentralAmoCRM
+
+# Test endpoint
+curl https://ringcentral-amocrm.azurewebsites.net/swagger
+```
+
+---
+
+## Post-Deployment Verification
+
+### 1. Health Check
+
+**Test Endpoints**:
+```bash
+# Swagger UI
+curl https://your-domain.com/swagger
+
+# WebHook endpoint (validation)
+curl -H "Validation-Token: test123" https://your-domain.com/rc2amocrm/api/RingCentralWebHook/webhook
+
+# Should return 200 OK with Validation-Token header
+```
+
+### 2. Authorize amoCRM
+
+1. Navigate to:
+   ```
+   https://your_subdomain.amocrm.ru/oauth?client_id=YOUR_CLIENT_ID&redirect_uri=https://your-domain.com/oauth/callback&response_type=code
+   ```
+2. Click **Authorize**
+3. Verify success message
+
+### 3. Check Background Services
+
+**View Logs** (method depends on deployment):
+
+- **PM2**: `pm2 logs rc2amocrm`
+- **IIS**: Check `C:\inetpub\ringcentral-amocrm\logs\stdout_*.log`
+- **Azure**: Use Log Stream in Portal
+
+**Look for**:
+```
+🚀 WebHook Hosted Service starting subscription management...
+✅ Подписка успешно создана для аккаунтов...
+🚀 CallLogPollingService starting...
+📞 Fetched X call log records
+```
+
+### 4. Test SMS Flow
+
+1. Send SMS to your RingCentral number
+2. Check logs for:
+   ```
+   Received SMS from +1234567890...
+   Note added to amoCRM (Lead ID: 12345) successfully.
+   ```
+3. Verify note appears in amoCRM lead
+
+### 5. Test Call Log Polling
+
+1. Make a test call via RingCentral
+2. Wait 2 minutes for polling
+3. Check logs for:
+   ```
+   Processing call: From=+1234567890...
+   ✅ Note added to lead 12345 for call from +1234567890
+   ```
+4. Verify call note with recording in amoCRM
+
+### 6. Monitor Subscription Status
+
+```bash
+curl https://your-domain.com/rc2amocrm/api/RingCentralWebHook/Subscriptions
+```
+
+Should return active subscription with:
+- `eventFilters`: SMS message-store
+- `deliveryMode.address`: Your WebHook URL
+- `expirationTime`: ~6 days from now
+
+---
+
+## Backup and Rollback
+
+### Backup Configuration
+
+**Before Deployment**:
+```bash
+# Backup config
+cp /var/www/rc2amocrm/appsettings.json /var/www/rc2amocrm/appsettings.json.backup.$(date +%Y%m%d_%H%M%S)
+
+# Or create full backup
+sudo tar -czf /backups/rc2amocrm_backup_$(date +%Y%m%d).tar.gz \
+  /var/www/rc2amocrm/appsettings.json \
+  /var/www/rc2amocrm/appsettings.Production.json \
+  /var/www/rc2amocrm/logs/
+```
+
+### Backup Application
+
+**File System**:
+```bash
+# Create full backup
+sudo tar -czf /backups/rc2amocrm_app_$(date +%Y%m%d).tar.gz /var/www/rc2amocrm
+
+# Restore
+sudo tar -xzf /backups/rc2amocrm_app_20250115.tar.gz -C /var/www/
+```
+
+### Rollback Procedure
+
+**PM2 Deployment**:
+```bash
+# 1. Stop application
+pm2 stop rc2amocrm
+
+# 2. Restore backup
+sudo rm -rf /var/www/rc2amocrm
+sudo tar -xzf /backups/rc2amocrm_app_20250115.tar.gz -C /var/www/
+
+# 3. Restart application
+pm2 restart rc2amocrm
+
+# 4. Verify
+pm2 logs rc2amocrm
+```
+
+**Azure App Service**:
+```bash
+# Swap slots (if using deployment slots)
+az webapp deployment slot swap \
+  --name ringcentral-amocrm \
+  --resource-group RingCentralAmoCRM \
+  --slot staging
+
+# Or redeploy previous version via Portal:
+# App Service → Deployment Center → Logs → Redeploy
+```
+
+---
+
+## Troubleshooting Deployment
+
+### Application Won't Start
+
+**Symptoms**: PM2 shows status as "errored" or constant restarts
+
+**Solutions**:
+1. Check .NET runtime installed: `dotnet --list-runtimes`
+2. Verify permissions: `ls -la /var/www/rc2amocrm`
+3. Check PM2 logs: `pm2 logs rc2amocrm --err`
+4. Ensure port not already in use: `netstat -tulpn | grep 5000`
+5. Verify appsettings.json is valid JSON
+
+### WebHook Validation Fails
+
+**Symptoms**: Subscription shows "Invalid" in RingCentral
+
+**Solutions**:
+1. Verify HTTPS certificate valid: `curl -v https://your-domain.com`
+2. Check WebHook URL accessible: `curl https://your-domain.com/rc2amocrm/api/RingCentralWebHook/webhook`
+3. Review nginx/reverse proxy config: `sudo nginx -t`
+4. Check firewall allows RingCentral IPs
+5. Verify nginx is proxying to correct port: `sudo systemctl status nginx`
+
+### Tokens Not Refreshing
+
+**Symptoms**: 401 errors in amoCRM API calls
+
+**Solutions**:
+1. Verify `appsettings.json` writable by application: `ls -l /var/www/rc2amocrm/appsettings.json`
+2. Re-authorize amoCRM via OAuth flow
+3. Check clock sync (token expiry calculation): `timedatectl`
+4. Review PM2 logs for refresh errors: `pm2 logs rc2amocrm | grep -i token`
+
+### High Memory Usage
+
+**Symptoms**: Application consuming >500MB RAM, PM2 restarts due to memory
+
+**Solutions**:
+1. Check for memory leaks in PM2 monit: `pm2 monit`
+2. Reduce log verbosity in `appsettings.json`
+3. Increase PM2 max memory: Edit `ecosystem.config.js` and change `max_memory_restart`
+4. Review call log polling frequency
+5. Check for log file accumulation: `du -sh /var/www/rc2amocrm/logs/`
+
+### PM2 Specific Issues
+
+**PM2 not starting on boot**:
+```bash
+# Re-run startup command
+sudo pm2 startup systemd -u root --hp /root
+pm2 save
+```
+
+**PM2 logs not working**:
+```bash
+# Clear logs
+pm2 flush
+
+# Restart with new log settings
+pm2 restart rc2amocrm
+```
+
+**PM2 shows "errored" status**:
+```bash
+# View error logs
+pm2 logs rc2amocrm --err --lines 100
+
+# Delete and recreate
+pm2 delete rc2amocrm
+cd /var/www/rc2amocrm
+pm2 start ecosystem.config.js
+pm2 save
+```
+
+---
+
+## Security Checklist
+
+- [ ] SSL certificate valid and trusted
+- [ ] `appsettings.json` not in version control
+- [ ] File permissions set correctly (read-only for application)
+- [ ] Firewall configured (only 80/443 open)
+- [ ] Secrets stored securely (consider environment variables for production)
+- [ ] Admin endpoints protected (or disabled)
+- [ ] Logs don't contain sensitive data
+- [ ] Regular security updates applied
+- [ ] PM2 running as non-root user (if possible)
+- [ ] nginx security headers configured
+
+---
+
+## Maintenance Tasks
+
+### Daily
+
+- Monitor PM2 logs for errors: `pm2 logs rc2amocrm`
+- Verify background services running: `pm2 status`
+- Check disk space: `df -h /var/www/rc2amocrm`
+
+### Weekly
+
+- Check subscription status
+- Review failed note creations in logs
+- Analyze API error rates
+- Rotate PM2 logs if not using auto-rotate
+- Check nginx error logs: `sudo tail -f /var/log/nginx/rc2amocrm.error.log`
+
+### Monthly
+
+- Update NuGet packages: `dotnet list package --outdated`
+- Review and rotate credentials (if policy requires)
+- Backup configuration files
+- Test disaster recovery procedure
+- Update .NET runtime if new version available
+- Review PM2 configuration and optimize if needed
+
+---
+
+## PM2 Advanced Configuration
+
+### Environment-Specific Configuration
+
+Create multiple ecosystem files:
+
+**ecosystem.production.config.js**:
+```javascript
+module.exports = {
+  apps: [{
+    name: 'rc2amocrm',
+    cwd: '/var/www/rc2amocrm',
+    script: '/usr/bin/dotnet',
+    args: 'RingCentral_amoCRM.dll',
+    instances: 1,
+    autorestart: true,
+    watch: false,
+    max_memory_restart: '500M',
+    env_production: {
+      ASPNETCORE_ENVIRONMENT: 'Production',
+      ASPNETCORE_URLS: 'http://localhost:5000'
+    }
+  }]
+};
+```
+
+Start with specific environment:
+```bash
+pm2 start ecosystem.production.config.js --env production
+```
+
+### PM2 Monitoring
+
+**Basic monitoring**:
+```bash
+pm2 monit
+```
+
+**Web-based monitoring** (PM2 Plus - free tier available):
+```bash
+pm2 link <secret_key> <public_key>
+```
+
+### PM2 Cluster Mode (Optional)
+
+For better performance with multiple CPU cores:
+
+```javascript
+module.exports = {
+  apps: [{
+    name: 'rc2amocrm',
+    cwd: '/var/www/rc2amocrm',
+    script: '/usr/bin/dotnet',
+    args: 'RingCentral_amoCRM.dll',
+    instances: 'max', // or number of instances
+    exec_mode: 'cluster',
+    autorestart: true,
+    max_memory_restart: '500M'
+  }]
+};
+```
+
+**Note**: .NET applications typically work better with `instances: 1` unless specifically designed for clustering.
+
+---
+
+*For detailed API documentation, see [API_REFERENCE.md](./API_REFERENCE.md)*
+
+*For architecture details, see [ARCHITECTURE.md](./ARCHITECTURE.md)*
+
+*Last Updated: 2025-01-15*

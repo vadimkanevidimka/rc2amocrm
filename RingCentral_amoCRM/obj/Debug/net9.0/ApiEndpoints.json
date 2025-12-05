@@ -1,0 +1,94 @@
+[
+  {
+    "ContainingType": "RingCentral_amoCRM.Controllers.RingCentralWebHookController",
+    "Method": "DeleteSub",
+    "RelativePath": "api/RingCentralWebHook/Delete subscription",
+    "HttpMethod": "POST",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "subscriptionId",
+        "Type": "System.String",
+        "IsRequired": false
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "RingCentral_amoCRM.Controllers.RingCentralWebHookController",
+    "Method": "GetMessages",
+    "RelativePath": "api/RingCentralWebHook/Messages",
+    "HttpMethod": "GET",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "RingCentral_amoCRM.Controllers.RingCentralWebHookController",
+    "Method": "GetSubscriptions",
+    "RelativePath": "api/RingCentralWebHook/Subscriptions",
+    "HttpMethod": "GET",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "RingCentral_amoCRM.Controllers.RingCentralWebHookController",
+    "Method": "TestWebHook",
+    "RelativePath": "api/RingCentralWebHook/testWebhook",
+    "HttpMethod": "POST",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "RingCentral_amoCRM.Controllers.RingCentralWebHookController",
+    "Method": "GetUsers",
+    "RelativePath": "api/RingCentralWebHook/Users",
+    "HttpMethod": "GET",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "RingCentral_amoCRM.Controllers.RingCentralWebHookController",
+    "Method": "HandleWebHookOrValidation",
+    "RelativePath": "api/RingCentralWebHook/webhook",
+    "HttpMethod": "POST",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "RingCentral_amoCRM.Controllers.RingCentralWebHookController",
+    "Method": "HandleWebHookOrValidation",
+    "RelativePath": "api/RingCentralWebHook/webhook",
+    "HttpMethod": "GET",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "AmoCrmController",
+    "Method": "Callback",
+    "RelativePath": "oauth/callback",
+    "HttpMethod": "GET",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "code",
+        "Type": "System.String",
+        "IsRequired": false
+      }
+    ],
+    "ReturnTypes": []
+  }
+]
